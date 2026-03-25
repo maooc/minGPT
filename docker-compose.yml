@@ -1,0 +1,123 @@
+version: '3.8'
+
+services:
+  inference:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-inference
+    ports:
+      - "8000:8000"
+    environment:
+      - RUN_MODE=inference
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  inference-trained:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-inference-trained
+    ports:
+      - "8001:8000"
+    environment:
+      - RUN_MODE=inference
+      - MODEL_CHECKPOINT=/app/out/model.pt
+    volumes:
+      - ./out:/app/out
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    profiles:
+      - trained
+
+  training:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-training
+    environment:
+      - RUN_MODE=training
+    volumes:
+      - ./data:/app/data
+      - ./out:/app/out
+    command: >
+      python training.py
+      --dataset /app/data/input.txt
+      --work_dir /app/out/chargpt
+      --model_type gpt-mini
+      --max_iters 5000
+      --batch_size 32
+    profiles:
+      - training
+
+  training-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: mingpt:gpu
+    container_name: mingpt-training-gpu
+    environment:
+      - RUN_MODE=training
+    volumes:
+      - ./data:/app/data
+      - ./out:/app/out
+    command: >
+      python training.py
+      --dataset /app/data/input.txt
+      --work_dir /app/out/chargpt
+      --model_type gpt-mini
+      --max_iters 10000
+      --batch_size 64
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - training-gpu
+
+  inference-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: mingpt:gpu
+    container_name: mingpt-inference-gpu
+    ports:
+      - "8000:8000"
+    environment:
+      - RUN_MODE=inference
+      - MODEL_CHECKPOINT=/app/models/model.pt
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - gpu
+
+volumes:
+  models:
+  data:

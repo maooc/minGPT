@@ -63,6 +63,252 @@ Coverage is not super amazing just yet but:
 python -m unittest discover tests
 ```
 
+## Docker Deployment
+
+This project includes Docker support for easy deployment and containerized execution.
+
+### Quick Start with Docker
+
+**Build the Docker image:**
+
+```bash
+docker build -t mingpt:latest .
+```
+
+**Run inference API:**
+
+```bash
+docker run -p 8000:8000 mingpt:latest
+```
+
+The API will be available at `http://localhost:8000`.
+
+**Run training:**
+
+```bash
+docker run -v $(pwd)/data:/app/data -v $(pwd)/out:/app/out \
+  -e RUN_MODE=training \
+  mingpt:latest \
+  python training.py --dataset /app/data/input.txt --max_iters 1000
+```
+
+### Docker Compose
+
+**Start inference service (demo model):**
+
+```bash
+docker-compose up inference
+```
+
+**Run training:**
+
+```bash
+# Prepare training data
+mkdir -p data
+echo "Your training text here..." > data/input.txt
+
+# Run training
+docker-compose --profile training up training
+
+# Model will be saved to ./out/chargpt/model.pt
+```
+
+**Start inference with trained model:**
+
+```bash
+# After training completes, start inference with trained model
+docker-compose --profile trained up inference-trained
+
+# API available at http://localhost:8001
+```
+
+**GPU support:**
+
+```bash
+# Training with GPU
+docker-compose --profile training-gpu up training-gpu
+
+# Inference with GPU
+docker-compose --profile gpu up inference-gpu
+```
+
+**Complete training-inference workflow:**
+
+```bash
+# 1. Prepare data
+mkdir -p data
+cp your_text_file.txt data/input.txt
+
+# 2. Train model
+docker-compose --profile training run training \
+  python training.py \
+  --dataset /app/data/input.txt \
+  --work_dir /app/out/model \
+  --max_iters 5000
+
+# 3. Run inference with trained model
+MODEL_CHECKPOINT=./out/model/model.pt \
+docker-compose --profile trained up inference-trained
+
+# 4. Test the API
+curl -X POST "http://localhost:8001/generate" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Hello", "max_new_tokens": 50}'
+```
+
+### REST API Usage
+
+Once the inference server is running, you can interact with it via HTTP:
+
+**Health check:**
+
+```bash
+curl http://localhost:8000/health
+```
+
+**Generate text:**
+
+```bash
+curl -X POST "http://localhost:8000/generate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Hello, world!",
+    "max_new_tokens": 50,
+    "temperature": 1.0,
+    "do_sample": true,
+    "top_k": 10
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "generated_text": "Hello, world! This is a generated continuation...",
+  "prompt": "Hello, world!",
+  "tokens_generated": 50
+}
+```
+
+**Get model information:**
+
+```bash
+curl http://localhost:8000/model/info
+```
+
+**API Documentation:**
+
+Visit `http://localhost:8000/docs` for interactive API documentation (Swagger UI).
+
+### Training Script
+
+The `training.py` script provides a unified training entry point:
+
+```bash
+python training.py \
+  --dataset input.txt \
+  --model_type gpt-mini \
+  --block_size 128 \
+  --batch_size 64 \
+  --learning_rate 5e-4 \
+  --max_iters 5000 \
+  --work_dir ./out/chargpt
+```
+
+**Available options:**
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--dataset` | `input.txt` | Path to training data file |
+| `--work_dir` | `./out/chargpt` | Output directory for checkpoints |
+| `--model_type` | `gpt-mini` | Model architecture (gpt-nano, gpt-micro, gpt-mini, gpt2, etc.) |
+| `--block_size` | `128` | Context window size |
+| `--batch_size` | `64` | Training batch size |
+| `--learning_rate` | `5e-4` | Learning rate |
+| `--max_iters` | `1000` | Maximum training iterations |
+| `--save_every` | `500` | Save checkpoint every N iterations |
+| `--sample_every` | `100` | Generate sample every N iterations |
+
+### Environment Variables
+
+| Variable | Description |
+|----------|-------------|
+| `RUN_MODE` | `inference` or `training` |
+| `MODEL_CHECKPOINT` | Path to model checkpoint for inference |
+| `VOCAB_SIZE` | Vocabulary size (default: 256) |
+| `BLOCK_SIZE` | Block size for model (default: 128) |
+| `MODEL_TYPE` | Model architecture type |
+
+### GitHub Actions CI/CD
+
+This project includes automated CI/CD via GitHub Actions with comprehensive smoke tests.
+
+**Workflow triggers:**
+- Push to `main` or `master` branch
+- Pull requests to `main` or `master`
+- Tagged releases (`v*`)
+
+**CI/CD Pipeline:**
+
+1. **Build and Test** (`build-and-test`):
+   - Builds Docker image
+   - Starts inference container
+   - Runs comprehensive smoke tests:
+     - Health check endpoint (`/health`)
+     - Model info endpoint (`/model/info`)
+     - Text generation API (`POST /generate`)
+     - Root endpoint and API docs
+     - Training script validation
+   - Uploads tested image as artifact
+
+2. **Push to GHCR** (`push-ghcr`):
+   - Triggered on push to main/master (not PRs)
+   - Pushes tested image to `ghcr.io/<owner>/mingpt`
+
+3. **Push to Docker Hub** (`push-dockerhub`):
+   - Triggered on version tags (`v*`)
+   - Pushes image with version tag and `latest`
+   - Requires Docker Hub secrets
+
+**Required Secrets for Docker Hub:**
+
+| Secret | Description |
+|--------|-------------|
+| `DOCKERHUB_USERNAME` | Docker Hub username |
+| `DOCKERHUB_TOKEN` | Docker Hub access token |
+
+**Pulling images:**
+
+```bash
+# From GitHub Container Registry
+docker pull ghcr.io/<owner>/mingpt:latest
+
+# From Docker Hub (for tagged releases)
+docker pull <username>/mingpt:latest
+docker pull <username>/mingpt:v1.0.0
+```
+
+**Smoke Test Details:**
+
+The CI pipeline validates:
+- Container starts successfully and health check passes
+- API endpoints respond correctly with expected JSON structure
+- Text generation produces valid output
+- Training script can run a minimal training loop
+
+**Training-Inference Pipeline Verification:**
+
+The CI includes a comprehensive end-to-end test that:
+1. Creates training data
+2. Runs training for 100 iterations
+3. Saves model checkpoint with vocabulary
+4. Starts inference service with the trained model
+5. Verifies vocabulary is loaded correctly (`vocab_source: trained`)
+6. Tests text generation using the trained vocabulary
+7. Confirms encoding/decoding consistency
+
+This ensures the training output can be directly used for inference without any manual conversion.
+
 ### todos
 
 - add gpt-2 finetuning demo on arbitrary given text file
