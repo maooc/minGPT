@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  # Inference API Service
+  mingpt-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-api
+    ports:
+      - "8000:8000"
+    environment:
+      - MODE=inference
+      - MODEL_TYPE=gpt2
+      - MODEL_PATH=/app/models/model.pt
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Mount models directory for custom models
+      - ./models:/app/models:ro
+      # Mount data directory
+      - ./data:/app/data:ro
+    command: ["inference"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+    networks:
+      - mingpt-network
+
+  # Training Service (runs once and exits)
+  mingpt-train:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-train
+    environment:
+      - MODE=train
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Mount output directory for checkpoints
+      - ./out:/app/out
+      # Mount data directory for training data
+      - ./data:/app/data:ro
+      # Mount models directory to save trained models
+      - ./models:/app/models
+    command: [
+      "train",
+      "--dataset", "/app/data/input.txt",
+      "--work_dir", "/app/out/chargpt",
+      "--model_type", "gpt-mini",
+      "--batch_size", "64",
+      "--learning_rate", "5e-4"
+    ]
+    profiles:
+      - training
+    networks:
+      - mingpt-network
+
+  # Demo Service
+  mingpt-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-demo
+    environment:
+      - MODE=demo
+      - PYTHONUNBUFFERED=1
+    command: ["demo"]
+    profiles:
+      - demo
+    networks:
+      - mingpt-network
+
+networks:
+  mingpt-network:
+    driver: bridge
