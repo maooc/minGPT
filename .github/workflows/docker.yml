@@ -1,0 +1,332 @@
+name: Docker Build and Push
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  TEST_IMAGE: mingpt:test
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image (local)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.TEST_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test - Demo mode
+        run: |
+          echo "Testing demo mode..."
+          docker run --rm ${{ env.TEST_IMAGE }} demo
+
+      - name: Smoke test - Training help
+        run: |
+          echo "Testing training script help..."
+          docker run --rm ${{ env.TEST_IMAGE }} train --help
+
+      - name: Smoke test - API service startup and health check
+        timeout-minutes: 5
+        run: |
+          echo "Starting API server..."
+          docker run -d --name mingpt-api-test -p 8000:8000 ${{ env.TEST_IMAGE }} inference
+          
+          # Wait for server to be ready with retry logic
+          echo "Waiting for API server to be ready..."
+          for i in {1..30}; do
+            if curl -s http://localhost:8000/health > /dev/null 2>&1; then
+              echo "API server is ready!"
+              break
+            fi
+            echo "Attempt $i/30: API not ready yet, waiting..."
+            sleep 2
+          done
+          
+          # Test health endpoint - must pass
+          echo "Testing health endpoint..."
+          HEALTH_RESPONSE=$(curl -s -w "\n%{http_code}" http://localhost:8000/health)
+          HTTP_CODE=$(echo "$HEALTH_RESPONSE" | tail -n1)
+          BODY=$(echo "$HEALTH_RESPONSE" | sed '$d')
+          
+          echo "Health endpoint response code: $HTTP_CODE"
+          echo "Health endpoint response body: $BODY"
+          
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "ERROR: Health check failed with HTTP code $HTTP_CODE"
+            docker logs mingpt-api-test
+            docker stop mingpt-api-test
+            docker rm mingpt-api-test
+            exit 1
+          fi
+          
+          # Verify model is loaded
+          if ! echo "$BODY" | grep -q '"model_loaded":true'; then
+            echo "ERROR: Model not loaded properly"
+            docker logs mingpt-api-test
+            docker stop mingpt-api-test
+            docker rm mingpt-api-test
+            exit 1
+          fi
+          
+          echo "Health check passed!"
+
+      - name: Smoke test - API generate endpoint
+        timeout-minutes: 5
+        run: |
+          echo "Testing generate endpoint..."
+          
+          # Test generate endpoint
+          GENERATE_RESPONSE=$(curl -s -w "\n%{http_code}" \
+            -X POST "http://localhost:8000/generate" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "prompt": "Hello world",
+              "max_new_tokens": 10,
+              "temperature": 1.0,
+              "do_sample": false
+            }')
+          
+          HTTP_CODE=$(echo "$GENERATE_RESPONSE" | tail -n1)
+          BODY=$(echo "$GENERATE_RESPONSE" | sed '$d')
+          
+          echo "Generate endpoint response code: $HTTP_CODE"
+          echo "Generate endpoint response body: $BODY"
+          
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "ERROR: Generate endpoint failed with HTTP code $HTTP_CODE"
+            docker logs mingpt-api-test
+            docker stop mingpt-api-test
+            docker rm mingpt-api-test
+            exit 1
+          fi
+          
+          # Verify response contains expected fields
+          if ! echo "$BODY" | grep -q '"generated_text"'; then
+            echo "ERROR: Response does not contain generated_text field"
+            docker logs mingpt-api-test
+            docker stop mingpt-api-test
+            docker rm mingpt-api-test
+            exit 1
+          fi
+          
+          if ! echo "$BODY" | grep -q '"tokens_generated"'; then
+            echo "ERROR: Response does not contain tokens_generated field"
+            docker logs mingpt-api-test
+            docker stop mingpt-api-test
+            docker rm mingpt-api-test
+            exit 1
+          fi
+          
+          echo "Generate endpoint test passed!"
+
+      - name: Smoke test - API root endpoint
+        run: |
+          echo "Testing root endpoint..."
+          
+          ROOT_RESPONSE=$(curl -s -w "\n%{http_code}" http://localhost:8000/)
+          HTTP_CODE=$(echo "$ROOT_RESPONSE" | tail -n1)
+          BODY=$(echo "$ROOT_RESPONSE" | sed '$d')
+          
+          echo "Root endpoint response code: $HTTP_CODE"
+          
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "ERROR: Root endpoint failed with HTTP code $HTTP_CODE"
+            docker logs mingpt-api-test
+            docker stop mingpt-api-test
+            docker rm mingpt-api-test
+            exit 1
+          fi
+          
+          echo "Root endpoint test passed!"
+
+      - name: Cleanup test container
+        if: always()
+        run: |
+          echo "Cleaning up test container..."
+          docker stop mingpt-api-test 2>/dev/null || true
+          docker rm mingpt-api-test 2>/dev/null || true
+
+      - name: Smoke test - Training and inference integration
+        timeout-minutes: 10
+        run: |
+          echo "Testing training and inference integration..."
+          
+          # Create sample training data
+          mkdir -p ${{ github.workspace }}/test_data
+          echo "The quick brown fox jumps over the lazy dog. " > ${{ github.workspace }}/test_data/train.txt
+          for i in {1..100}; do echo "Line $i: Hello world this is a test sentence for training. " >> ${{ github.workspace }}/test_data/train.txt; done
+          
+          # Run training for a few iterations
+          echo "Running training..."
+          docker run --rm \
+            -v ${{ github.workspace }}/test_data:/app/data \
+            -v ${{ github.workspace }}/test_out:/app/out \
+            ${{ env.TEST_IMAGE }} train \
+            --dataset /app/data/train.txt \
+            --work_dir /app/out/test_model \
+            --model_type gpt-nano \
+            --block_size 32 \
+            --batch_size 4 \
+            --max_iters 10
+          
+          # Check if all required model files were saved
+          echo "Checking generated model files..."
+          ls -la ${{ github.workspace }}/test_out/test_model/ || true
+          
+          if [ ! -f "${{ github.workspace }}/test_out/test_model/model.pt" ]; then
+            echo "ERROR: model.pt not found after training"
+            exit 1
+          fi
+          echo "✓ model.pt exists"
+          
+          if [ ! -f "${{ github.workspace }}/test_out/test_model/vocab.json" ]; then
+            echo "ERROR: vocab.json not found after training"
+            exit 1
+          fi
+          echo "✓ vocab.json exists"
+          
+          if [ ! -f "${{ github.workspace }}/test_out/test_model/config.json" ]; then
+            echo "ERROR: config.json not found after training"
+            exit 1
+          fi
+          echo "✓ config.json exists"
+          
+          # Verify vocab.json content
+          echo "Verifying vocab.json content..."
+          cat ${{ github.workspace }}/test_out/test_model/vocab.json | head -20
+          
+          echo "Training completed and all model files saved!"
+          
+          # Test loading trained model in inference mode
+          echo "Testing inference with trained model..."
+          docker run -d --name mingpt-trained-test \
+            -p 8001:8000 \
+            -v ${{ github.workspace }}/test_out/test_model:/app/models \
+            -e MODEL_PATH=/app/models/model.pt \
+            -e MODEL_TYPE=gpt-nano \
+            ${{ env.TEST_IMAGE }} inference
+          
+          # Wait for server
+          for i in {1..30}; do
+            if curl -s http://localhost:8001/health > /dev/null 2>&1; then
+              echo "Trained model API server is ready!"
+              break
+            fi
+            echo "Attempt $i/30: API not ready yet, waiting..."
+            sleep 2
+          done
+          
+          # Test generation with trained model
+          TRAINED_RESPONSE=$(curl -s -w "\n%{http_code}" \
+            -X POST "http://localhost:8001/generate" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "prompt": "Hello",
+              "max_new_tokens": 5,
+              "temperature": 1.0,
+              "do_sample": true
+            }')
+          
+          HTTP_CODE=$(echo "$TRAINED_RESPONSE" | tail -n1)
+          BODY=$(echo "$TRAINED_RESPONSE" | sed '$d')
+          
+          echo "Trained model response code: $HTTP_CODE"
+          echo "Trained model response body: $BODY"
+          
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "ERROR: Trained model inference failed"
+            docker logs mingpt-trained-test
+            docker stop mingpt-trained-test
+            docker rm mingpt-trained-test
+            exit 1
+          fi
+          
+          echo "Training and inference integration test passed!"
+          
+          # Cleanup
+          docker stop mingpt-trained-test
+          docker rm mingpt-trained-test
+
+      - name: Cleanup test artifacts
+        if: always()
+        run: |
+          rm -rf ${{ github.workspace }}/test_data
+          rm -rf ${{ github.workspace }}/test_out
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        if: github.event_name != 'pull_request'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha,prefix=,suffix=,format=short
+            latest
+
+      - name: Push Docker image
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  test-compose:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Compose
+        run: |
+          docker compose version
+
+      - name: Test docker-compose demo
+        run: |
+          docker compose --profile demo run --rm mingpt-demo
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose down --volumes --remove-orphans

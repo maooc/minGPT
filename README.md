@@ -63,6 +63,93 @@ Coverage is not super amazing just yet but:
 python -m unittest discover tests
 ```
 
+### Docker Usage
+
+This repository includes Docker support for easy deployment and development.
+
+#### Quick Start with Docker
+
+```bash
+# Build the Docker image
+docker build -t mingpt:latest .
+
+# Run demo mode
+docker run --rm mingpt:latest demo
+
+# Run training (mount your data directory)
+docker run --rm -v $(pwd)/data:/app/data -v $(pwd)/out:/app/out mingpt:latest train --dataset /app/data/input.txt
+
+# Run inference API server
+docker run --rm -p 8000:8000 mingpt:latest inference
+```
+
+#### Docker Compose
+
+```bash
+# Run the API service
+docker compose up mingpt-api
+
+# Run training (with profile)
+docker compose --profile training run --rm mingpt-train
+
+# Run demo
+docker compose --profile demo run --rm mingpt-demo
+```
+
+#### API Endpoints
+
+When running the inference service, the following endpoints are available:
+
+- `GET /` - API information
+- `GET /health` - Health check
+- `POST /generate` - Generate text from a prompt
+
+Example API call:
+
+```bash
+curl -X POST "http://localhost:8000/generate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Once upon a time",
+    "max_new_tokens": 100,
+    "temperature": 1.0,
+    "do_sample": true
+  }'
+```
+
+Response:
+
+```json
+{
+  "generated_text": "Once upon a time...",
+  "prompt": "Once upon a time",
+  "tokens_generated": 100,
+  "model_type": "gpt2"
+}
+```
+
+#### Environment Variables
+
+- `MODE` - Operating mode: `train`, `inference`, `demo`, or `shell`
+- `MODEL_TYPE` - Model type to use (e.g., `gpt2`, `gpt2-medium`, `gpt-nano`)
+- `MODEL_PATH` - Path to a custom model checkpoint
+
+#### Training Script
+
+The unified training script supports various options:
+
+```bash
+python training.py --help
+
+# Example: Train a small model on custom data
+python training.py \
+  --dataset data/my_text.txt \
+  --model_type gpt-mini \
+  --batch_size 64 \
+  --learning_rate 5e-4 \
+  --work_dir ./out/my_model
+```
+
 ### todos
 
 - add gpt-2 finetuning demo on arbitrary given text file
