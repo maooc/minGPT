@@ -55,6 +55,166 @@ trainer.run()
 
 See `demo.ipynb` for a more concrete example.
 
+---
+
+## 🐳 Docker 部署
+
+本项目支持 Docker 容器化部署，提供四种运行模式：训练、推理、Demo、文本生成。
+
+### 构建 Docker 镜像
+
+```bash
+docker build -t mingpt .
+```
+
+### 运行模式
+
+#### 1. Demo 模式（验证环境）
+```bash
+docker run --rm mingpt
+# 或指定模式
+docker run --rm -e MODE=demo mingpt
+```
+
+#### 2. 文本生成模式
+```bash
+docker run --rm -e MODE=generate mingpt
+```
+
+#### 3. 训练模式
+```bash
+# 准备训练数据
+mkdir -p data
+echo "your training text here..." > data/input.txt
+
+# 运行训练
+docker run --rm \
+  -e MODE=train \
+  -e DATA_PATH=/app/data/input.txt \
+  -v $(pwd)/data:/app/data \
+  -v $(pwd)/out:/app/out \
+  mingpt
+```
+
+#### 4. 推理服务模式 (FastAPI)
+```bash
+docker run --rm \
+  -e MODE=inference \
+  -p 8000:8000 \
+  mingpt
+```
+
+服务启动后访问: http://localhost:8000
+
+---
+
+## 🚀 FastAPI 推理服务
+
+### API 接口
+
+#### 健康检查
+```bash
+curl http://localhost:8000/health
+```
+
+#### 文本生成接口
+```bash
+curl -X POST http://localhost:8000/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Hello, I am minGPT and",
+    "max_new_tokens": 100,
+    "temperature": 0.7,
+    "top_k": 40,
+    "do_sample": true
+  }'
+```
+
+#### Python 调用示例
+```python
+import requests
+
+response = requests.post(
+    "http://localhost:8000/generate",
+    json={
+        "prompt": "Hello, I am minGPT and",
+        "max_new_tokens": 100,
+        "temperature": 0.7
+    }
+)
+
+result = response.json()
+print("生成结果:", result["completion"])
+```
+
+### Swagger 文档
+访问 http://localhost:8000/docs 查看交互式 API 文档
+
+---
+
+## 📦 Docker Compose 部署
+
+```bash
+# 启动推理服务
+docker-compose up mingpt-inference
+
+# 启动训练
+docker-compose up mingpt-train
+
+# 运行 Demo
+docker-compose run mingpt-demo
+```
+
+### GPU 支持 (需要 nvidia-docker)
+修改 `docker-compose.yml` 取消注释 GPU 配置：
+```yaml
+runtime: nvidia
+deploy:
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [gpu]
+```
+
+---
+
+## 🔧 训练脚本使用
+
+```bash
+# 基础训练
+python training.py --data_path input.txt
+
+# 完整参数
+python training.py \
+  --data_path input.txt \
+  --model_type gpt-mini \
+  --batch_size 64 \
+  --learning_rate 5e-4 \
+  --max_iters 2000 \
+  --block_size 128 \
+  --work_dir ./out/chargpt
+```
+
+支持的模型类型: `gpt-nano`, `gpt-micro`, `gpt-mini`, `gpt2`, `gpt2-medium`, `gpt2-large`, `gpt2-xl`
+
+---
+
+## 📊 GitHub Actions CI
+
+项目配置了自动 CI/CD 流程：
+- 自动构建多架构 Docker 镜像 (amd64/arm64)
+- 自动推送到 GitHub Container Registry
+- 自动运行 Smoke 测试
+- Release 时运行完整训练测试
+
+启用方式：
+1. 在 GitHub 项目 Settings > Secrets 添加必要的 Token
+2. 确保 GitHub Actions 已启用
+
+---
+
 ### Unit tests
 
 Coverage is not super amazing just yet but:

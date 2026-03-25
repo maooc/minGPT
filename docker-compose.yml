@@ -1,0 +1,107 @@
+# docker-compose.yml for minGPT
+# 支持 CPU/GPU 环境优化配置
+
+version: '3.8'
+
+services:
+  # minGPT 推理服务
+  mingpt-inference:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-inference
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - MODE=inference
+      - MODEL_TYPE=gpt2
+      - MAX_NEW_TOKENS=100
+      - TEMPERATURE=1.0
+      - TOP_K=40
+    volumes:
+      # 挂载模型目录以持久化模型
+      - ./models:/app/models
+      # 挂载数据目录
+      - ./data:/app/data
+    deploy:
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: '8G'
+        reservations:
+          cpus: '2.0'
+          memory: '4G'
+    # GPU 支持 (需要 nvidia-docker)
+    # runtime: nvidia
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # minGPT 训练服务
+  mingpt-train:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-train
+    command: ["python", "/app/training.py", "--data_path", "/app/data/input.txt", "--max_iters", "2000"]
+    volumes:
+      - ./out:/app/out
+      - ./data:/app/data
+    environment:
+      - MODE=train
+      - DATA_PATH=/app/data/input.txt
+    deploy:
+      resources:
+        limits:
+          cpus: '8.0'
+          memory: '16G'
+        reservations:
+          cpus: '4.0'
+          memory: '8G'
+    # GPU 支持
+    # runtime: nvidia
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # minGPT Demo 服务
+  mingpt-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mingpt:latest
+    container_name: mingpt-demo
+    profiles: ["demo"]
+    environment:
+      - MODE=demo
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: '4G'
+
+# 卷定义
+volumes:
+  models:
+    driver: local
+  out:
+    driver: local
+  data:
+    driver: local
