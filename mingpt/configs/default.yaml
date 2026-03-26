@@ -1,0 +1,61 @@
+# Default configuration for minGPT
+
+# Model configuration
+model:
+  model_type: "gpt-nano"  # gpt-nano, gpt-micro, gpt-mini, gpt2, etc.
+  vocab_size: null  # Will be set based on tokenizer
+  block_size: 128   # Maximum sequence length
+  n_layer: null     # Will be set from model_type
+  n_head: null      # Will be set from model_type
+  n_embd: null      # Will be set from model_type
+  embd_pdrop: 0.1
+  resid_pdrop: 0.1
+  attn_pdrop: 0.1
+
+# Training configuration
+training:
+  device: "auto"           # auto, cpu, cuda, cuda:0, etc.
+  batch_size: 64
+  num_workers: 4
+  max_iters: 100000
+  learning_rate: 0.001
+  weight_decay: 0.1
+  betas: [0.9, 0.95]
+  grad_norm_clip: 1.0
+  
+  # Learning rate schedule
+  lr_decay: false
+  warmup_iters: 2000
+  lr_decay_iters: 100000
+  min_lr: 0.00003
+  
+  # Checkpointing
+  checkpoint_dir: "checkpoints"
+  checkpoint_interval: 1000
+  resume_from: null
+  
+  # Logging
+  log_interval: 10
+  eval_interval: 100
+  
+  # torch.compile (PyTorch 2.x)
+  use_compile: false
+  compile_mode: "default"  # default, reduce-overhead, max-autotune
+  
+  # Validation
+  val_iters: 20
+
+# Data configuration
+data:
+  tokenizer_type: "char"  # char, bpe
+  train_file: null
+  val_file: null
+  val_split: 0.1  # Validation split ratio if val_file not provided
+
+# Generation configuration
+generation:
+  max_new_tokens: 100
+  temperature: 1.0
+  top_k: null
+  top_p: null
+  do_sample: true
