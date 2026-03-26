@@ -1,0 +1,6 @@
+generation:
+  max_tokens: 500
+  temperature: 1.0
+  top_k: 10
+  top_p: 1.0
+  do_sample: true
