@@ -1,0 +1,47 @@
+# 默认配置文件
+system:
+  seed: 3407
+  work_dir: ./outputs
+  device: auto
+
+model:
+  model_type: gpt-mini
+  n_layer: null
+  n_head: null
+  n_embd: null
+  vocab_size: null
+  block_size: 128
+  embd_pdrop: 0.1
+  resid_pdrop: 0.1
+  attn_pdrop: 0.1
+
+trainer:
+  device: auto
+  num_workers: 4
+  pin_memory: true
+  max_iters: 2000
+  max_epochs: null
+  batch_size: 64
+  learning_rate: 3e-4
+  betas: [0.9, 0.95]
+  weight_decay: 0.1
+  grad_norm_clip: 1.0
+  lr_scheduler: none
+  warmup_iters: 0
+  use_amp: false
+  log_interval: 10
+  eval_interval: 500
+  eval_iters: 100
+  checkpoint_interval: 500
+  compile: false
+
+data:
+  block_size: 128
+  data_path: ./data/input.txt
+  val_split: 0.1
+
+generate:
+  max_new_tokens: 500
+  temperature: 1.0
+  do_sample: true
+  top_k: 10

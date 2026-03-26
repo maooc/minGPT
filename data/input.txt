@@ -1,0 +1,12 @@
+This is a sample text file for testing the minGPT implementation.
+The quick brown fox jumps over the lazy dog.
+GPT (Generative Pre-trained Transformer) is a transformer-based model.
+It can generate human-like text based on given prompts.
+This is a test dataset for training a small character-level language model.
+The model will learn to predict the next character in a sequence.
+Training on this simple dataset should demonstrate the basic functionality.
+Let's see how well the model can learn these patterns.
+Artificial intelligence and machine learning are fascinating fields.
+Natural language processing enables computers to understand human language.
+Deep learning models have achieved remarkable results in recent years.
+Transformers have revolutionized the field of NLP.
